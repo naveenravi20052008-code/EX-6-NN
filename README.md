@@ -16,6 +16,8 @@ Step 9:Evaluate the model's accuracy by comparing the predicted labels (y_pred) 
 Step 10:Print the accuracy of the model.<BR>
 Step 11:Plot the error convergence during training using plt.plot() and plt.show().<BR>
 <H3>Program: </H3>
+!pip -q install liac-arff
+
 import arff
 import numpy as np
 import pandas as pd
@@ -27,7 +29,12 @@ from sklearn.impute import SimpleImputer
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 from sklearn.neural_network import MLPClassifier
-from sklearn.metrics import accuracy_score, confusion_matrix, ConfusionMatrixDisplay
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    ConfusionMatrixDisplay,
+    classification_report
+)
 
 # Load the ARFF dataset
 file_path = "/content/chronic_kidney_disease_full.arff"
@@ -35,10 +42,11 @@ file_path = "/content/chronic_kidney_disease_full.arff"
 with open(file_path, "r") as file:
     dataset = arff.load(file)
 
+# Create a DataFrame from the ARFF contents
 columns = [attribute[0] for attribute in dataset["attributes"]]
 data = pd.DataFrame(dataset["data"], columns=columns)
 
-# Clean missing values and text
+# Clean missing values and whitespace
 data = data.replace("?", np.nan)
 
 for column in data.select_dtypes(include="object").columns:
@@ -47,42 +55,47 @@ for column in data.select_dtypes(include="object").columns:
     )
     data[column] = data[column].replace("", np.nan)
 
-# Separate input features and target
+# Remove rows with a missing target
 data = data.dropna(subset=["class"])
+
+# Separate input features and target
 X = data.drop(columns=["class"])
 y_text = data["class"].astype(str).str.strip().str.lower()
 
-# Encode the two target classes
+# Encode target labels
 label_encoder = LabelEncoder()
 y = label_encoder.fit_transform(y_text)
 
+# Display dataset information
 print("Instances:", len(data))
 print("Number of input features:", X.shape[1])
 print("Target classes:", label_encoder.classes_)
-print("Class counts:")
+print("\nClass counts:")
 print(y_text.value_counts())
 
-# Identify numeric and categorical input columns
-numeric_features = X.select_dtypes(include=["number"]).columns
-categorical_features = X.select_dtypes(exclude=["number"]).columns
+# Identify numeric and categorical features
+numeric_features = X.select_dtypes(include=["number"]).columns.tolist()
+categorical_features = X.select_dtypes(exclude=["number"]).columns.tolist()
 
-# Impute missing values and preprocess each feature type
+# Preprocess numeric features: impute missing values and scale
 numeric_pipeline = Pipeline([
     ("imputer", SimpleImputer(strategy="median")),
     ("scaler", StandardScaler())
 ])
 
+# Preprocess categorical features: impute missing values and one-hot encode
 categorical_pipeline = Pipeline([
     ("imputer", SimpleImputer(strategy="most_frequent")),
     ("encoder", OneHotEncoder(handle_unknown="ignore"))
 ])
 
+# Apply the appropriate preprocessing to each feature type
 preprocessor = ColumnTransformer([
     ("numeric", numeric_pipeline, numeric_features),
     ("categorical", categorical_pipeline, categorical_features)
 ])
 
-# Split data while preserving class proportions
+# Split into training and testing sets while preserving class proportions
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -91,7 +104,7 @@ X_train, X_test, y_train, y_test = train_test_split(
     stratify=y
 )
 
-# Fit preprocessing on training data, then transform both sets
+# Fit preprocessing on training data and transform both sets
 X_train = preprocessor.fit_transform(X_train)
 X_test = preprocessor.transform(X_test)
 
@@ -107,22 +120,37 @@ model = MLPClassifier(
 
 model.fit(X_train, y_train)
 
-# Predict and calculate accuracy
+# Predict the test labels
 y_pred = model.predict(X_test)
-accuracy = accuracy_score(y_test, y_pred)
 
+# Calculate and print accuracy
+accuracy = accuracy_score(y_test, y_pred)
 print(f"\nTest accuracy: {accuracy:.4f} ({accuracy * 100:.2f}%)")
+
+# Print classification report
+print("\nClassification report:")
+print(classification_report(
+    y_test,
+    y_pred,
+    labels=np.arange(len(label_encoder.classes_)),
+    target_names=label_encoder.classes_,
+    zero_division=0
+))
 
 # Display confusion matrix
 ConfusionMatrixDisplay(
-    confusion_matrix(y_test, y_pred),
+    confusion_matrix=confusion_matrix(
+        y_test,
+        y_pred,
+        labels=np.arange(len(label_encoder.classes_))
+    ),
     display_labels=label_encoder.classes_
 ).plot(cmap="Blues", values_format="d")
 
 plt.title("CKD MLP Confusion Matrix")
 plt.show()
 
-# Plot training loss convergence
+# Plot MLP training loss convergence
 plt.plot(model.loss_curve_)
 plt.xlabel("Training iteration")
 plt.ylabel("Loss")
@@ -136,7 +164,7 @@ comparison = pd.DataFrame({
     "Predicted": label_encoder.inverse_transform(y_pred)
 })
 
-print("\nActual vs. predicted:")
+print("\nActual vs. predicted (first 20 test records):")
 print(comparison.head(20).to_string(index=False))
 
 <H3>Output:</H3>
